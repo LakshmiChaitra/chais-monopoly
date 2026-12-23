@@ -1,8 +1,9 @@
 import { randomInt } from 'node:crypto';
-import { BAIL, board, CASINO_STAKES, headlines, JAIL_TILE, LOAN_AMOUNT, LOAN_FEE, MAX_PLAYERS, MIN_PLAYERS } from './public/board.js';
+import {
+  BAIL, board, businessGoals, CASINO_STAKES, headlines, JAIL_TILE, LOAN_AMOUNT, LOAN_FEE,
+  matchPaces, MAX_PLAYERS, MIN_PLAYERS, routeDistances,
+} from './public/board.js';
 
-export const TURN_MS = 90_000;
-export const AUCTION_MS = 18_000;
 export const ROUNDS = [8, 12, 16];
 const START_CASH = 1050;
 const die = () => randomInt(1, 7);
@@ -16,17 +17,31 @@ export function addPlayer(game, name, id) {
   rule(game.phase === 'lobby', 'This match has already started.');
   rule(game.players.length < MAX_PLAYERS, 'This room is full.');
   rule(!game.players.some((player) => player.name.toLowerCase() === name.toLowerCase()), 'That name is already taken.');
-  game.players.push({ id, name, seat: game.players.length, cash: START_CASH, pos: 0, out: false });
+  game.players.push(freshPlayer({ id, name, seat: game.players.length }));
 }
 
-export function createGame(code, name, id, rounds) {
-  const game = {
-    code, host: id, rounds, players: [], deeds: {}, feed: [], round: 1, turn: 0,
+function freshPlayer({ id, name, seat }) {
+  return { id, name, seat, cash: START_CASH, pos: 0, out: false };
+}
+
+function freshMatch() {
+  return {
+    deeds: {}, feed: [], round: 1, turn: 0, standings: null,
     phase: 'lobby', deadline: null, auction: null, trade: null, dice: null, casinoRoll: null, outcome: null,
-    headline: null, previousHeadline: null, debt: null, chat: [], chatRevision: 0, version: 1,
+    headline: null, previousHeadline: null, headlineVote: null, debt: null,
+  };
+}
+
+export function createGame(code, name, id, rounds, pace = 'relaxed') {
+  const game = {
+    ...freshMatch(), code, host: id, rounds, pace, players: [], match: 1, chat: [], chatRevision: 0, version: 1,
   };
   addPlayer(game, name, id);
   return game;
+}
+
+function paceFor(game) {
+  return matchPaces[game.pace] || matchPaces.relaxed;
 }
 
 function log(game, message) {
@@ -39,6 +54,7 @@ function finish(game) {
   game.deadline = null;
   game.auction = null;
   game.trade = null;
+  game.headlineVote = null;
   game.standings = [...game.players].sort((a, b) => (
     Number(a.out) - Number(b.out) || wealth(game, b) - wealth(game, a)
   )).map((player) => player.id);
@@ -49,6 +65,56 @@ function wealth(game, player) {
   return player.cash - (player.loan || 0) + Object.entries(game.deeds).reduce((total, [tile, deed]) => (
     total + (deed.owner === player.id ? board[tile].price + deed.level * improvementCost(tile) : 0)
   ), 0);
+}
+
+function goalStatus(game, player) {
+  const sectors = new Set(Object.entries(game.deeds)
+    .filter(([, deed]) => deed.owner === player.id)
+    .map(([tile]) => board[tile].group));
+  return businessGoals.map((goal) => ({
+    ...goal,
+    progress: Math.min(goal.target, goal.id === 'sectors' ? sectors.size : player.stats?.[goal.id] || 0),
+    earned: Boolean(player.goalRewards?.includes(goal.id)),
+  }));
+}
+
+function awardGoals(game, player, stat) {
+  if (stat) {
+    player.stats ||= {};
+    player.stats[stat] = (player.stats[stat] || 0) + 1;
+  }
+  for (const goal of goalStatus(game, player)) {
+    if (goal.earned || goal.progress < goal.target) continue;
+    player.goalRewards ||= [];
+    player.goalRewards.push(goal.id);
+    player.cash += goal.reward;
+    log(game, player.name + ' completed ' + goal.name + ' and earned ' + rupees(goal.reward) + '.');
+  }
+}
+
+function offerHeadlines(game) {
+  const choices = headlines.filter((headline) => headline.id !== game.previousHeadline);
+  const first = choices.splice(randomInt(choices.length), 1)[0];
+  const second = choices[randomInt(choices.length)];
+  game.headlineVote = { choices: [first, second], votes: {} };
+}
+
+function setRoundHeadline(game) {
+  game.headline = null;
+  if (game.round % 2 !== 0) {
+    if (game.round < game.rounds) offerHeadlines(game);
+    return;
+  }
+
+  if (!game.headlineVote) offerHeadlines(game);
+  const { choices, votes } = game.headlineVote;
+  const active = game.players.filter((player) => !player.out);
+  const counts = choices.map((choice) => active.filter((player) => votes[player.id] === choice.id).length);
+  const index = counts[0] === counts[1] ? randomInt(2) : Number(counts[1] > counts[0]);
+  game.headline = choices[index];
+  game.previousHeadline = game.headline.id;
+  game.headlineVote = null;
+  log(game, game.headline.title + ' · ' + game.headline.text);
 }
 
 function nextTurn(game, now) {
@@ -70,13 +136,7 @@ function nextTurn(game, now) {
         return;
       }
 
-      game.headline = null;
-      if (game.round % 2 === 0) {
-        const choices = headlines.filter((headline) => headline.id !== game.previousHeadline);
-        game.headline = choices[randomInt(choices.length)];
-        game.previousHeadline = game.headline.id;
-        log(game, game.headline.title + ' · ' + game.headline.text);
-      }
+      setRoundHeadline(game);
     }
   } while (game.players[game.turn].out);
 
@@ -84,7 +144,7 @@ function nextTurn(game, now) {
   game.casinoRoll = null;
   game.outcome = null;
   game.phase = game.players[game.turn].jailed ? 'jail' : 'roll';
-  game.deadline = now + TURN_MS;
+  game.deadline = now + paceFor(game).turnMs;
 }
 
 function settleBill(game, payer, amount, recipient) {
@@ -99,13 +159,14 @@ function settleBill(game, payer, amount, recipient) {
     else delete game.deeds[tile];
   }
   log(game, payer.name + ' went bankrupt.');
+  if (recipient) awardGoals(game, recipient);
 }
 
 function openBill(game, payer, amount, recipient, now) {
   if (payer.cash < amount && !payer.loan && payer.cash + LOAN_AMOUNT >= amount) {
     game.debt = { amount, recipient: recipient?.id || null };
     game.phase = 'debt';
-    game.deadline = now + TURN_MS;
+    game.deadline = now + paceFor(game).turnMs;
     return;
   }
   settleBill(game, payer, amount, recipient);
@@ -132,7 +193,7 @@ function resolveDebt(game, player, takeLoan, now) {
     game.outcome = player.name + ' used a bank loan to pay ' + rupees(amount) + '.';
     log(game, game.outcome);
     game.phase = 'end';
-    game.deadline = now + TURN_MS;
+    game.deadline = now + paceFor(game).turnMs;
   }
 }
 
@@ -144,7 +205,7 @@ function sitOut(game, player, now) {
 
 function closeCasino(game, now) {
   game.phase = 'end';
-  game.deadline = now + TURN_MS;
+  game.deadline = now + paceFor(game).turnMs;
 }
 
 export function improvementCost(tile) {
@@ -177,10 +238,8 @@ export function rent(game, tile) {
   return amount;
 }
 
-function roll(game, player, now) {
-  game.dice = [die(), die()];
-  const total = game.dice[0] + game.dice[1];
-  const destination = player.pos + total;
+function move(game, player, distance, now) {
+  const destination = player.pos + distance;
   if (destination >= board.length) {
     const reward = game.headline?.id === 'payday' ? 360 : 180;
     player.cash += reward;
@@ -189,10 +248,10 @@ function roll(game, player, now) {
   player.pos = destination % board.length;
   const tile = board[player.pos];
   const deed = game.deeds[player.pos];
-  log(game, player.name + ' rolled ' + total + ' and landed on ' + tile.name + '.');
+  log(game, player.name + ' moved ' + distance + ' spaces to ' + tile.name + '.');
 
   game.phase = 'end';
-  game.deadline = now + TURN_MS;
+  game.deadline = now + paceFor(game).turnMs;
   if (tile.type === 'street' && !deed) game.phase = 'buy';
   if (tile.type === 'break') game.phase = 'break';
   if (tile.type === 'casino') game.phase = 'casino';
@@ -227,7 +286,7 @@ function openAuction(game, now) {
   const tile = game.players[game.turn].pos;
   game.phase = 'auction';
   game.auction = { tile, high: 0, leader: null, passed: [] };
-  game.deadline = now + AUCTION_MS;
+  game.deadline = now + paceFor(game).auctionMs;
   log(game, board[tile].name + ' is up for auction.');
 }
 
@@ -238,13 +297,14 @@ function closeAuction(game, now) {
     bidder.cash -= high;
     game.deeds[tile] = { owner: leader, level: 0 };
     game.outcome = bidder.name + ' won ' + board[tile].name + ' for ' + rupees(high) + '.';
+    awardGoals(game, bidder, 'auctions');
   } else {
     game.outcome = board[tile].name + ' received no bids.';
   }
   log(game, game.outcome);
   game.auction = null;
   game.phase = 'end';
-  game.deadline = now + TURN_MS;
+  game.deadline = now + paceFor(game).turnMs;
 }
 
 function handleAuction(game, player, action, now) {
@@ -276,7 +336,7 @@ function handleBreak(game, player, gamble, now) {
   }
   log(game, game.outcome);
   game.phase = 'end';
-  game.deadline = now + TURN_MS;
+  game.deadline = now + paceFor(game).turnMs;
   if (amount < 0) openBill(game, player, -amount, null, now);
   else player.cash += amount;
   if (player.out) nextTurn(game, now);
@@ -291,6 +351,7 @@ export function advanceExpired(game, now = Date.now()) {
   else if (game.phase === 'casino') closeCasino(game, now);
   else if (game.phase === 'debt') resolveDebt(game, player, false, now);
   else if (game.phase === 'jail') sitOut(game, player, now);
+  else if (game.phase === 'route') move(game, player, game.dice[0] + game.dice[1], now);
   else {
     if (game.phase === 'roll') log(game, player.name + ' ran out of time.');
     nextTurn(game, now);
@@ -317,11 +378,26 @@ export function act(game, id, action, now = Date.now()) {
     if (game.chat.length > 60) game.chat.shift();
     return;
   }
-  rule(player && !player.out, 'This player cannot take game actions.');
+  rule(player, 'Join the room to play.');
+  if (action.type === 'rematch') {
+    rule(game.phase === 'finished' && game.host === id, 'Only the host can open a rematch lobby.');
+    Object.assign(game, freshMatch());
+    game.players = game.players.map(freshPlayer);
+    game.match = (game.match || 1) + 1;
+    log(game, player.name + ' opened a rematch lobby.');
+    return;
+  }
+  rule(!player.out, 'This player cannot take game actions.');
+  if (action.type === 'headline-vote') {
+    rule(game.headlineVote?.choices.some((choice) => choice.id === action.choice), 'Voting for this headline has closed.');
+    game.headlineVote.votes[id] = action.choice;
+    return;
+  }
   if (action.type === 'start') {
     rule(game.phase === 'lobby' && game.host === id && game.players.length >= MIN_PLAYERS, 'The host needs at least ' + MIN_PLAYERS + ' players to start.');
     game.phase = 'roll';
-    game.deadline = now + TURN_MS;
+    game.deadline = now + paceFor(game).turnMs;
+    offerHeadlines(game);
     log(game, 'The match has started. First up: ' + game.players[0].name + '.');
     return;
   }
@@ -340,6 +416,10 @@ export function act(game, id, action, now = Date.now()) {
       if (offer.getTile !== null) game.deeds[offer.getTile].owner = sender.id;
       sender.cash += offer.getCash - offer.giveCash;
       player.cash += offer.giveCash - offer.getCash;
+      if (offer.giveTile !== null || offer.getTile !== null) {
+        awardGoals(game, sender, 'trades');
+        awardGoals(game, player, 'trades');
+      }
     }
     log(game, player.name + (action.type === 'accept' ? ' accepted' : ' declined') + ' a trade from ' + sender.name + '.');
     game.trade = null;
@@ -350,7 +430,20 @@ export function act(game, id, action, now = Date.now()) {
   switch (action.type) {
     case 'roll':
       rule(game.phase === 'roll', 'You already rolled this turn.');
-      roll(game, player, now);
+      game.dice = [die(), die()];
+      move(game, player, game.dice[0] + game.dice[1], now);
+      break;
+    case 'route-pass':
+      rule(game.phase === 'roll' && !player.routeUsed, 'Your Route Pass is unavailable.');
+      player.routeUsed = true;
+      game.dice = [die(), die()];
+      game.phase = 'route';
+      game.deadline = now + paceFor(game).turnMs;
+      log(game, player.name + ' played a Route Pass.');
+      break;
+    case 'choose-route':
+      rule(game.phase === 'route' && routeDistances(game.dice).includes(action.distance), 'Choose one of the routes shown.');
+      move(game, player, action.distance, now);
       break;
     case 'buy': {
       const tile = player.pos;
@@ -359,9 +452,10 @@ export function act(game, id, action, now = Date.now()) {
       player.cash -= cost;
       game.deeds[tile] = { owner: id, level: 0 };
       game.phase = 'end';
-      game.deadline = now + TURN_MS;
+      game.deadline = now + paceFor(game).turnMs;
       game.outcome = player.name + ' bought ' + board[tile].name + ' for ' + rupees(cost) + '.';
       log(game, game.outcome);
+      awardGoals(game, player);
       break;
     }
     case 'auction':
@@ -378,7 +472,7 @@ export function act(game, id, action, now = Date.now()) {
       player.cash -= BAIL;
       player.jailed = false;
       game.phase = 'roll';
-      game.deadline = now + TURN_MS;
+      game.deadline = now + paceFor(game).turnMs;
       log(game, player.name + ' paid ' + rupees(BAIL) + ' bail.');
       break;
     case 'serve':
@@ -432,6 +526,7 @@ export function act(game, id, action, now = Date.now()) {
       player.cash -= improvementCost(tile);
       deed.level += 1;
       log(game, player.name + ' upgraded ' + board[tile].name + ' to level ' + deed.level + '.');
+      awardGoals(game, player, 'upgrades');
       break;
     }
     case 'offer': {
@@ -458,6 +553,8 @@ export function snapshot(game, id) {
   return {
     ...game,
     you: id,
+    pace: game.pace || 'relaxed',
+    goals: goalStatus(game, game.players.find((player) => player.id === id)),
     loanDue: loanDue(game),
     players: game.players.map((player) => ({ ...player, wealth: wealth(game, player) })),
     deeds: Object.fromEntries(Object.entries(game.deeds).map(([tile, deed]) => [tile, { ...deed, rent: rent(game, tile) }])),

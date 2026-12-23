@@ -5,6 +5,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { act, addPlayer, advanceExpired, createGame, ROUNDS, rule, snapshot } from './game.js';
+import { matchPaces } from './public/board.js';
 
 const databasePath = process.env.GAME_DB || fileURLToPath(new URL('./data/rooms.sqlite', import.meta.url));
 if (databasePath !== ':memory:') mkdirSync(dirname(databasePath), { recursive: true });
@@ -123,7 +124,9 @@ async function api(req, res, path) {
       let game;
       if (path === '/api/rooms') {
         rule(ROUNDS.includes(body.rounds), 'Select a match length.');
-        game = createGame(newCode(), name, id, body.rounds);
+        const pace = body.pace ?? 'relaxed';
+        rule(typeof pace === 'string' && Object.hasOwn(matchPaces, pace), 'Select a match pace.');
+        game = createGame(newCode(), name, id, body.rounds, pace);
         insertRoom.run(game.code, JSON.stringify(game), Date.now());
       } else {
         game = getGame(typeof body.code === 'string' ? body.code.trim().toUpperCase() : '');

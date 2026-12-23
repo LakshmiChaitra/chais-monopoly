@@ -50,7 +50,7 @@ test('an auction closes once remaining bidders pass and charges only the winner'
   assert.equal(game.players[2].cash, 980);
 });
 
-test('an accepted trade moves property and cash once', () => {
+test('an accepted trade transfers property, cash, and a one-time goal reward', () => {
   const game = match();
   game.phase = 'end';
   game.deeds[1] = { owner: 'host', level: 1 };
@@ -59,8 +59,12 @@ test('an accepted trade moves property and cash once', () => {
   act(game, 'p1', { type: 'accept' }, now);
   assert.throws(() => act(game, 'p1', { type: 'accept' }, now), /no longer available/);
   assert.deepEqual(game.deeds[1], { owner: 'p1', level: 1 });
-  assert.equal(game.players[0].cash, 1200);
-  assert.equal(game.players[1].cash, 900);
+  assert.equal(game.players[0].cash, 1270);
+  assert.equal(game.players[1].cash, 970);
+  act(game, 'host', { type: 'offer', to: 'p1', giveTile: null, giveCash: 150, getTile: 1, getCash: 0 }, now);
+  act(game, 'p1', { type: 'accept' }, now);
+  assert.equal(game.players[0].cash, 1120);
+  assert.equal(game.players[1].cash, 1120);
 });
 
 test('an expired Chai Break pays the safe amount and a match ends at its round limit', () => {
@@ -148,4 +152,78 @@ test('authenticated chat is independent of turn order and has bounded history', 
   assert.equal(game.chatRevision, 63);
   assert.equal(game.turn, 0);
   assert.equal(game.phase, 'roll');
+});
+
+test('Blitz uses shorter timers and lets players vote during another player’s turn', () => {
+  const game = createGame('ABC234', 'Host', 'host', 8, 'blitz');
+  addPlayer(game, 'Guest', 'p1');
+  act(game, 'host', { type: 'start' }, now);
+  assert.equal(game.deadline, now + 30_000);
+  const [first, second] = game.headlineVote.choices;
+  assert.notEqual(first.id, second.id);
+  act(game, 'p1', { type: 'headline-vote', choice: first.id }, now);
+  act(game, 'p1', { type: 'headline-vote', choice: second.id }, now);
+  assert.throws(() => act(game, 'host', { type: 'headline-vote', choice: 'unknown' }, now));
+  game.phase = 'buy';
+  game.players[0].pos = 1;
+  act(game, 'host', { type: 'auction' }, now);
+  assert.equal(game.deadline, now + 12_000);
+  act(game, 'host', { type: 'pass' }, now);
+  act(game, 'p1', { type: 'pass' }, now);
+  act(game, 'host', { type: 'end' }, now);
+  game.phase = 'end';
+  act(game, 'p1', { type: 'end' }, now);
+  assert.equal(game.round, 2);
+  assert.equal(game.headline.id, second.id);
+  assert.equal(game.headlineVote, null);
+});
+
+test('Route Pass permits a single die or the total, and can only be used once', () => {
+  const game = match();
+  const player = game.players[0];
+  act(game, 'host', { type: 'route-pass' }, now);
+  assert.equal(game.phase, 'route');
+  assert.equal(player.pos, 0);
+  assert.equal(player.routeUsed, true);
+  game.dice = [1, 5];
+  assert.throws(() => act(game, 'host', { type: 'choose-route', distance: 3 }, now), /routes shown/);
+  act(game, 'host', { type: 'choose-route', distance: 1 }, now);
+  assert.equal(player.pos, 1);
+  assert.equal(game.phase, 'buy');
+  game.phase = 'roll';
+  assert.throws(() => act(game, 'host', { type: 'route-pass' }, now), /unavailable/);
+});
+
+test('a timed-out Route Pass follows the full roll', () => {
+  const game = match();
+  act(game, 'host', { type: 'route-pass' }, now);
+  game.dice = [1, 4];
+  advanceExpired(game, game.deadline);
+  assert.equal(game.players[0].pos, 5);
+  assert.equal(game.phase, 'buy');
+});
+
+test('the host can keep the same room and players for a clean rematch', () => {
+  const game = match(2);
+  act(game, 'p1', { type: 'chat', text: 'Rematch?' }, now);
+  act(game, 'host', { type: 'route-pass' }, now);
+  game.deeds[1] = { owner: 'host', level: 2 };
+  game.players[0].loan = 285;
+  game.players[0].out = true;
+  game.phase = 'end';
+  game.turn = 1;
+  act(game, 'p1', { type: 'end' }, now);
+  assert.equal(game.phase, 'finished');
+  assert.throws(() => act(game, 'p1', { type: 'rematch' }, now), /Only the host/);
+  act(game, 'host', { type: 'rematch' }, now);
+  assert.equal(game.code, 'ABC234');
+  assert.equal(game.match, 2);
+  assert.equal(game.phase, 'lobby');
+  assert.deepEqual(game.players.map((player) => [player.id, player.cash, player.out]), [
+    ['host', 1050, false], ['p1', 1050, false],
+  ]);
+  assert.equal(game.players[0].routeUsed, undefined);
+  assert.equal(game.players[0].loan, undefined);
+  assert.deepEqual(game.deeds, {});
+  assert.equal(game.chat.at(-1).text, 'Rematch?');
 });
