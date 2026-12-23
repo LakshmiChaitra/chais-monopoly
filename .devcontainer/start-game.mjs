@@ -31,5 +31,5 @@ if (!(await isReady())) {
     await setTimeout(250);
     ready = await isReady();
   }
-  if (!ready) throw new Error('High Street Rush failed to start. See data/codespace.log.');
+  if (!ready) throw new Error('Chai’s Monopoly failed to start. See data/codespace.log.');
 }

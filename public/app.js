@@ -81,7 +81,7 @@ function boardView(current) {
       ${diceFace(current.dice?.[0] || 0)}${diceFace(current.dice?.[1] || 0)}
     </div>
     <p>${current.dice ? 'Rolled ' + current.dice.reduce((a, b) => a + b) : escape(current.players[current.turn].name) + ' to roll'}</p>
-  </div>` : `<div class="board-brand"><span class="board-emblem" aria-hidden="true">✦</span><span>HIGH STREET</span><strong>RUSH</strong><span class="board-tag">THE UK PROPERTY GAME</span></div>`;
+  </div>` : `<div class="board-brand"><span class="board-emblem" aria-hidden="true">✦</span><span>CHAI’S</span><strong>MONOPOLY</strong><span class="board-tag">THE UK PROPERTY GAME</span></div>`;
   return `<section class="board-shell" aria-label="Game board"><div class="board">${tiles}<div class="board-centre">${centre}</div></div></section>`;
 }
 
@@ -99,7 +99,7 @@ function renderHome() {
   app.className = 'landing';
   app.innerHTML = `<section class="home-content">
     <div class="eyebrow"><span class="live-dot"></span> 4–8 PLAYERS ONLINE</div>
-    <h1>High Street<br><em>Rush</em><span class="title-period">.</span></h1>
+    <h1>Chai’s<br><em>Monopoly</em></h1>
     <p class="intro">Buy your favourite UK streets, outbid your mates and see who comes out on top.</p>
     <div class="entry-card">
       <div class="tabs" aria-label="Room options">

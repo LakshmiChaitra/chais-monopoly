@@ -195,5 +195,5 @@ const server = createServer(async (req, res) => {
 
 const port = Number(process.env.PORT || 4310);
 server.listen(port, process.env.BIND_HOST || '0.0.0.0', () => {
-  console.log('High Street Rush listening on port ' + server.address().port);
+  console.log('Chai’s Monopoly listening on port ' + server.address().port);
 });

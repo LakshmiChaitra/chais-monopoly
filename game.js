@@ -42,7 +42,7 @@ function finish(game) {
   game.standings = [...game.players].sort((a, b) => (
     Number(a.out) - Number(b.out) || wealth(game, b) - wealth(game, a)
   )).map((player) => player.id);
-  log(game, game.players.find((player) => player.id === game.standings[0]).name + ' wins High Street Rush!');
+  log(game, game.players.find((player) => player.id === game.standings[0]).name + ' wins Chai’s Monopoly!');
 }
 
 function wealth(game, player) {
