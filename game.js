@@ -6,7 +6,7 @@ export const AUCTION_MS = 18_000;
 export const ROUNDS = [8, 12, 16];
 const START_CASH = 1050;
 const die = () => randomInt(1, 7);
-const pounds = (value) => '£' + value.toLocaleString('en-GB');
+const rupees = (value) => '₹' + value.toLocaleString('en-IN');
 
 export function rule(condition, message) {
   if (!condition) throw Object.assign(new Error(message), { status: 400 });
@@ -136,7 +136,7 @@ function roll(game, player, now) {
   if (destination >= board.length) {
     const reward = game.headline?.id === 'payday' ? 360 : 180;
     player.cash += reward;
-    log(game, player.name + ' collected ' + pounds(reward) + ' at Payday.');
+    log(game, player.name + ' collected ' + rupees(reward) + ' at Payday.');
   }
   player.pos = destination % board.length;
   const tile = board[player.pos];
@@ -150,19 +150,19 @@ function roll(game, player, now) {
   if (deed && deed.owner !== player.id) {
     const owner = game.players.find((candidate) => candidate.id === deed.owner);
     const amount = rent(game, player.pos);
-    log(game, player.name + ' owed ' + owner.name + ' ' + pounds(amount) + ' in rent.');
-    game.outcome = player.name + ' owed ' + pounds(amount) + ' rent to ' + owner.name + '.';
+    log(game, player.name + ' owed ' + owner.name + ' ' + rupees(amount) + ' in rent.');
+    game.outcome = player.name + ' owed ' + rupees(amount) + ' rent to ' + owner.name + '.';
     charge(game, player, amount, owner);
   }
   if (tile.type === 'bonus' || (tile.type === 'tax' && game.headline?.id === 'refund')) {
     const amount = tile.type === 'bonus' ? 80 : 75;
     player.cash += amount;
-    log(game, player.name + ' collected ' + pounds(amount) + '.');
-    game.outcome = player.name + ' collected ' + pounds(amount) + '.';
+    log(game, player.name + ' collected ' + rupees(amount) + '.');
+    game.outcome = player.name + ' collected ' + rupees(amount) + '.';
   } else if (tile.type === 'tax' || tile.type === 'delay') {
     const amount = tile.type === 'tax' ? 75 : 60;
-    log(game, player.name + ' owed ' + pounds(amount) + ' to the bank.');
-    game.outcome = player.name + ' owed ' + pounds(amount) + ' to the bank.';
+    log(game, player.name + ' owed ' + rupees(amount) + ' to the bank.');
+    game.outcome = player.name + ' owed ' + rupees(amount) + ' to the bank.';
     charge(game, player, amount);
   }
   if (player.out) nextTurn(game, now);
@@ -182,7 +182,7 @@ function closeAuction(game, now) {
     const bidder = game.players.find((player) => player.id === leader);
     bidder.cash -= high;
     game.deeds[tile] = { owner: leader, level: 0 };
-    game.outcome = bidder.name + ' won ' + board[tile].name + ' for ' + pounds(high) + '.';
+    game.outcome = bidder.name + ' won ' + board[tile].name + ' for ' + rupees(high) + '.';
   } else {
     game.outcome = board[tile].name + ' received no bids.';
   }
@@ -200,11 +200,11 @@ function handleAuction(game, player, action, now) {
     auction.passed.push(player.id);
   } else {
     const amount = action.amount;
-    rule(Number.isInteger(amount) && amount >= auction.high + 10 && amount <= player.cash, 'Enter a bid at least £10 above the current bid and within your balance.');
+    rule(Number.isInteger(amount) && amount >= auction.high + 10 && amount <= player.cash, 'Enter a bid at least ₹10 above the current bid and within your balance.');
     auction.high = amount;
     auction.leader = player.id;
     game.deadline = Math.max(game.deadline, now + 4000);
-    log(game, player.name + ' bid ' + pounds(amount) + '.');
+    log(game, player.name + ' bid ' + rupees(amount) + '.');
   }
   if (game.players.every((candidate) => candidate.out || candidate.id === auction.leader ||
       auction.passed.includes(candidate.id) || candidate.cash < auction.high + 10)) closeAuction(game, now);
@@ -215,9 +215,9 @@ function handleBreak(game, player, gamble, now) {
   if (gamble) {
     const result = die();
     amount = result >= 4 ? (game.headline?.id === 'jackpot' ? 300 : 180) : -65;
-    game.outcome = player.name + ' rolled a ' + result + ' and ' + (amount > 0 ? 'won ' : 'owed ') + pounds(Math.abs(amount)) + '.';
+    game.outcome = player.name + ' rolled a ' + result + ' and ' + (amount > 0 ? 'won ' : 'owed ') + rupees(Math.abs(amount)) + '.';
   } else {
-    game.outcome = player.name + ' took the guaranteed ' + pounds(amount) + '.';
+    game.outcome = player.name + ' took the guaranteed ' + rupees(amount) + '.';
   }
   log(game, game.outcome);
   if (amount < 0) charge(game, player, -amount);
@@ -292,7 +292,7 @@ export function act(game, id, action, now = Date.now()) {
       game.deeds[tile] = { owner: id, level: 0 };
       game.phase = 'end';
       game.deadline = now + TURN_MS;
-      game.outcome = player.name + ' bought ' + board[tile].name + ' for ' + pounds(cost) + '.';
+      game.outcome = player.name + ' bought ' + board[tile].name + ' for ' + rupees(cost) + '.';
       log(game, game.outcome);
       break;
     }
@@ -302,7 +302,7 @@ export function act(game, id, action, now = Date.now()) {
       break;
     case 'safe':
     case 'gamble':
-      rule(game.phase === 'break', 'There is no Big Break to claim.');
+      rule(game.phase === 'break', 'There is no Chai Break to claim.');
       handleBreak(game, player, action.type === 'gamble', now);
       break;
     case 'end':

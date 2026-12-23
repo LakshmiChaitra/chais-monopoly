@@ -28,7 +28,7 @@ test('an auction closes once remaining bidders pass and charges only the winner'
   game.phase = 'buy';
   act(game, 'host', { type: 'auction' }, now);
   act(game, 'p1', { type: 'bid', amount: 60 }, now);
-  assert.throws(() => act(game, 'p2', { type: 'bid', amount: 65 }, now), /at least £10/);
+  assert.throws(() => act(game, 'p2', { type: 'bid', amount: 65 }, now), /at least ₹10/);
   act(game, 'p2', { type: 'bid', amount: 70 }, now);
   for (const id of ['host', 'p1', 'p3']) act(game, id, { type: 'pass' }, now);
   assert.equal(game.phase, 'end');
@@ -50,7 +50,7 @@ test('an accepted trade moves property and cash once', () => {
   assert.equal(game.players[1].cash, 900);
 });
 
-test('an expired Big Break pays the safe amount and a match ends at its round limit', () => {
+test('an expired Chai Break pays the safe amount and a match ends at its round limit', () => {
   const game = match(8);
   game.phase = 'break';
   assert.equal(advanceExpired(game, game.deadline), true);
