@@ -4,6 +4,7 @@ const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 const connection = document.querySelector('#connection');
+const apiOrigin = document.querySelector('meta[name="game-api-origin"]').content || location.origin;
 const queryCode = new URLSearchParams(location.search).get('room')?.toUpperCase() || '';
 const validCode = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
 const storageKey = 'high-street-rush:last-room';
@@ -235,7 +236,7 @@ function roomUrl(code) {
 }
 
 async function request(path, body, token) {
-  const res = await fetch(path, {
+  const res = await fetch(new URL(path, apiOrigin), {
     method: body ? 'POST' : 'GET',
     headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: 'Bearer ' + token } : {}) },
     body: body ? JSON.stringify(body) : undefined,

@@ -38,6 +38,7 @@ const files = new Map([
 
 const alphabet = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const roomPattern = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
+const pagesOrigin = 'https://chais-monopoly.github.io';
 const clientLimits = new Map();
 const limitTimer = setInterval(() => clientLimits.clear(), 60_000);
 limitTimer.unref();
@@ -180,6 +181,19 @@ const server = createServer(async (req, res) => {
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
     if (path.startsWith('/api/')) {
+      res.setHeader('Vary', 'Origin');
+      if (req.headers.origin === pagesOrigin) {
+        res.setHeader('Access-Control-Allow-Origin', pagesOrigin);
+        if (req.method === 'OPTIONS') {
+          res.writeHead(204, {
+            'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+            'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+            'Access-Control-Max-Age': '600',
+          });
+          res.end();
+          return;
+        }
+      }
       await api(req, res, path);
       return;
     }
