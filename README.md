@@ -4,6 +4,12 @@
 
 Buy streets, upgrade properties, trade with other players, and bid in live auctions. Every even round brings a headline that changes the rules. On a Big Break space, pocket a guaranteed payout or roll for a bigger reward.
 
+## Host a match on GitHub
+
+Open [a Codespace for this repository](https://codespaces.new/LakshmiChaitra/chais-monopoly?quickstart=1). The game server starts automatically. In the Codespace's **Ports** tab, set port **4310** to **Public** and open the forwarded address. Create a room there and share the room link with your group.
+
+The play link works while the Codespace is running. If it stops, resume the Codespace and set the game port to Public again. Room data stays in the Codespace's `data/` directory for as long as the Codespace exists.
+
 ## Run locally
 
 Requires Node.js 22.13 or newer. No packages to install.
@@ -12,7 +18,7 @@ Requires Node.js 22.13 or newer. No packages to install.
 npm start
 ```
 
-Open [http://localhost:4310](http://localhost:4310), create a room, and share the room link with your group. For friends outside your network, run the server on an HTTPS-enabled Node.js host or share it through an HTTPS tunnel.
+Open [http://localhost:4310](http://localhost:4310) to test the game on your computer.
 
 Set `PORT` to change the listening port, `BIND_HOST` to restrict the listening address, and `GAME_DB` to point to a persistent SQLite file. The default database is `data/rooms.sqlite`.
 
