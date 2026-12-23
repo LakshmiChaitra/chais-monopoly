@@ -65,3 +65,74 @@ test('an expired Chai Break pays the safe amount and a match ends at its round l
   assert.equal(game.phase, 'finished');
   assert.equal(game.standings[0], 'host');
 });
+
+test('a jailed player can pay bail to roll or serve one turn', () => {
+  const game = match();
+  game.phase = 'end';
+  game.players[1].jailed = true;
+  act(game, 'host', { type: 'end' }, now);
+  assert.equal(game.phase, 'jail');
+  assert.throws(() => act(game, 'p1', { type: 'roll' }, now));
+  act(game, 'p1', { type: 'bail' }, now);
+  assert.equal(game.players[1].cash, 970);
+  assert.equal(game.phase, 'roll');
+  assert.equal(game.players[1].jailed, false);
+
+  game.players[2].jailed = true;
+  game.phase = 'end';
+  act(game, 'p1', { type: 'end' }, now);
+  assert.equal(game.phase, 'jail');
+  advanceExpired(game, game.deadline);
+  assert.equal(game.turn, 3);
+  assert.equal(game.players[2].jailed, false);
+});
+
+test('casino bets debit or pay the stake exactly once', () => {
+  const game = match();
+  game.phase = 'casino';
+  assert.throws(() => act(game, 'host', { type: 'casino', amount: 75, pick: 'even' }, now), /stake/);
+  act(game, 'host', { type: 'casino', amount: 50, pick: 'even' }, now);
+  assert.match(game.outcome, /casino and (won|lost) ₹50/);
+  assert.equal(game.players[0].cash, game.casinoRoll % 2 === 0 ? 1100 : 1000);
+  assert.throws(() => act(game, 'host', { type: 'casino', amount: 50, pick: 'even' }, now), /once/);
+});
+
+test('an emergency loan settles the bill, and the balance reduces net worth', () => {
+  const game = match();
+  game.phase = 'debt';
+  game.debt = { amount: 80, recipient: 'p1' };
+  game.players[0].cash = 20;
+  act(game, 'host', { type: 'borrow' }, now);
+  assert.equal(game.debt, null);
+  assert.equal(game.players[0].cash, 190);
+  assert.equal(game.players[0].loan, 285);
+  assert.equal(game.players[1].cash, 1130);
+  assert.equal(snapshot(game, 'host').players[0].wealth, -95);
+  assert.throws(() => act(game, 'host', { type: 'borrow' }, now), /outstanding loan/);
+  game.players[0].cash += 150;
+  act(game, 'host', { type: 'repay' }, now);
+  assert.equal(game.players[0].cash, 55);
+  assert.equal(game.players[0].loan, 0);
+  game.headline = { id: 'scandal' };
+  act(game, 'host', { type: 'borrow' }, now);
+  assert.equal(game.players[0].loan, 250);
+});
+
+test('authenticated chat is independent of turn order and has bounded history', () => {
+  const game = match();
+  game.players[2].out = true;
+  assert.throws(() => act(game, 'stranger', { type: 'chat', text: 'Hi' }, now), /Join the room/);
+  act(game, 'p2', { type: 'chat', text: '  Good   game!  ' }, now);
+  assert.deepEqual(snapshot(game, 'p1').chat.map(({ text, player }) => ({ text, player })), [
+    { text: 'Good game!', player: 'p2' },
+  ]);
+  assert.throws(() => act(game, 'p2', { type: 'chat', text: 'Again' }, now), /second/);
+  for (let index = 1; index <= 62; index += 1) {
+    act(game, 'p2', { type: 'chat', text: String(index) }, now + index * 1000);
+  }
+  assert.equal(game.chat.length, 60);
+  assert.equal(game.chat.at(-1).text, '62');
+  assert.equal(game.chatRevision, 63);
+  assert.equal(game.turn, 0);
+  assert.equal(game.phase, 'roll');
+});

@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { board, headlines } from './public/board.js';
+import { BAIL, board, CASINO_STAKES, headlines, JAIL_TILE, LOAN_AMOUNT, LOAN_FEE } from './public/board.js';
 
 export const TURN_MS = 90_000;
 export const AUCTION_MS = 18_000;
@@ -22,8 +22,8 @@ export function addPlayer(game, name, id) {
 export function createGame(code, name, id, rounds) {
   const game = {
     code, host: id, rounds, players: [], deeds: {}, feed: [], round: 1, turn: 0,
-    phase: 'lobby', deadline: null, auction: null, trade: null, dice: null, outcome: null,
-    headline: null, previousHeadline: null, version: 1,
+    phase: 'lobby', deadline: null, auction: null, trade: null, dice: null, casinoRoll: null, outcome: null,
+    headline: null, previousHeadline: null, debt: null, chat: [], chatRevision: 0, version: 1,
   };
   addPlayer(game, name, id);
   return game;
@@ -46,7 +46,7 @@ function finish(game) {
 }
 
 function wealth(game, player) {
-  return player.cash + Object.entries(game.deeds).reduce((total, [tile, deed]) => (
+  return player.cash - (player.loan || 0) + Object.entries(game.deeds).reduce((total, [tile, deed]) => (
     total + (deed.owner === player.id ? board[tile].price + deed.level * improvementCost(tile) : 0)
   ), 0);
 }
@@ -54,6 +54,7 @@ function wealth(game, player) {
 function nextTurn(game, now) {
   game.trade = null;
   game.auction = null;
+  game.debt = null;
   if (game.players.filter((player) => !player.out).length <= 1) {
     finish(game);
     return;
@@ -80,12 +81,13 @@ function nextTurn(game, now) {
   } while (game.players[game.turn].out);
 
   game.dice = null;
+  game.casinoRoll = null;
   game.outcome = null;
-  game.phase = 'roll';
+  game.phase = game.players[game.turn].jailed ? 'jail' : 'roll';
   game.deadline = now + TURN_MS;
 }
 
-function charge(game, payer, amount, recipient) {
+function settleBill(game, payer, amount, recipient) {
   const paid = Math.min(amount, payer.cash);
   payer.cash -= paid;
   if (recipient) recipient.cash += paid;
@@ -97,6 +99,52 @@ function charge(game, payer, amount, recipient) {
     else delete game.deeds[tile];
   }
   log(game, payer.name + ' went bankrupt.');
+}
+
+function openBill(game, payer, amount, recipient, now) {
+  if (payer.cash < amount && !payer.loan && payer.cash + LOAN_AMOUNT >= amount) {
+    game.debt = { amount, recipient: recipient?.id || null };
+    game.phase = 'debt';
+    game.deadline = now + TURN_MS;
+    return;
+  }
+  settleBill(game, payer, amount, recipient);
+}
+
+function loanDue(game) {
+  return LOAN_AMOUNT + (game.headline?.id === 'scandal' ? 0 : LOAN_FEE);
+}
+
+function borrow(game, player) {
+  player.loan = loanDue(game);
+  player.cash += LOAN_AMOUNT;
+  log(game, player.name + ' borrowed ' + rupees(LOAN_AMOUNT) + ' from the bank.');
+}
+
+function resolveDebt(game, player, takeLoan, now) {
+  const { amount, recipient } = game.debt;
+  const owner = game.players.find((candidate) => candidate.id === recipient);
+  if (takeLoan) borrow(game, player);
+  game.debt = null;
+  settleBill(game, player, amount, owner);
+  if (player.out) nextTurn(game, now);
+  else {
+    game.outcome = player.name + ' used a bank loan to pay ' + rupees(amount) + '.';
+    log(game, game.outcome);
+    game.phase = 'end';
+    game.deadline = now + TURN_MS;
+  }
+}
+
+function sitOut(game, player, now) {
+  player.jailed = false;
+  log(game, player.name + ' served a turn in jail and is free.');
+  nextTurn(game, now);
+}
+
+function closeCasino(game, now) {
+  game.phase = 'end';
+  game.deadline = now + TURN_MS;
 }
 
 export function improvementCost(tile) {
@@ -147,23 +195,30 @@ function roll(game, player, now) {
   game.deadline = now + TURN_MS;
   if (tile.type === 'street' && !deed) game.phase = 'buy';
   if (tile.type === 'break') game.phase = 'break';
+  if (tile.type === 'casino') game.phase = 'casino';
+  if (tile.type === 'arrest') {
+    player.pos = JAIL_TILE;
+    player.jailed = true;
+    game.outcome = player.name + ' was sent to Central Jail.';
+    log(game, game.outcome);
+  }
   if (deed && deed.owner !== player.id) {
     const owner = game.players.find((candidate) => candidate.id === deed.owner);
     const amount = rent(game, player.pos);
     log(game, player.name + ' owed ' + owner.name + ' ' + rupees(amount) + ' in rent.');
     game.outcome = player.name + ' owed ' + rupees(amount) + ' rent to ' + owner.name + '.';
-    charge(game, player, amount, owner);
+    openBill(game, player, amount, owner, now);
   }
   if (tile.type === 'bonus' || (tile.type === 'tax' && game.headline?.id === 'refund')) {
     const amount = tile.type === 'bonus' ? 80 : 75;
     player.cash += amount;
     log(game, player.name + ' collected ' + rupees(amount) + '.');
     game.outcome = player.name + ' collected ' + rupees(amount) + '.';
-  } else if (tile.type === 'tax' || tile.type === 'delay') {
-    const amount = tile.type === 'tax' ? 75 : 60;
+  } else if (tile.type === 'tax') {
+    const amount = 75;
     log(game, player.name + ' owed ' + rupees(amount) + ' to the bank.');
     game.outcome = player.name + ' owed ' + rupees(amount) + ' to the bank.';
-    charge(game, player, amount);
+    openBill(game, player, amount, null, now);
   }
   if (player.out) nextTurn(game, now);
 }
@@ -220,13 +275,11 @@ function handleBreak(game, player, gamble, now) {
     game.outcome = player.name + ' took the guaranteed ' + rupees(amount) + '.';
   }
   log(game, game.outcome);
-  if (amount < 0) charge(game, player, -amount);
+  game.phase = 'end';
+  game.deadline = now + TURN_MS;
+  if (amount < 0) openBill(game, player, -amount, null, now);
   else player.cash += amount;
   if (player.out) nextTurn(game, now);
-  else {
-    game.phase = 'end';
-    game.deadline = now + TURN_MS;
-  }
 }
 
 export function advanceExpired(game, now = Date.now()) {
@@ -235,6 +288,9 @@ export function advanceExpired(game, now = Date.now()) {
   if (game.phase === 'auction') closeAuction(game, now);
   else if (game.phase === 'buy') openAuction(game, now);
   else if (game.phase === 'break') handleBreak(game, player, false, now);
+  else if (game.phase === 'casino') closeCasino(game, now);
+  else if (game.phase === 'debt') resolveDebt(game, player, false, now);
+  else if (game.phase === 'jail') sitOut(game, player, now);
   else {
     if (game.phase === 'roll') log(game, player.name + ' ran out of time.');
     nextTurn(game, now);
@@ -249,6 +305,18 @@ function tradeSide(game, player, tile, cash) {
 
 export function act(game, id, action, now = Date.now()) {
   const player = game.players.find((candidate) => candidate.id === id);
+  if (action.type === 'chat') {
+    rule(player, 'Join the room to chat.');
+    const text = typeof action.text === 'string' ? action.text.trim().replace(/\s+/gu, ' ') : '';
+    rule(text.length > 0 && text.length <= 240 && !/[\p{Cc}\p{Bidi_Control}]/u.test(text), 'Enter a message of up to 240 characters.');
+    game.chat ||= [];
+    const last = game.chat.findLast((message) => message.player === id);
+    rule(!last || now - last.sentAt >= 1000, 'Give other players a second to catch up.');
+    game.chatRevision = (game.chatRevision || 0) + 1;
+    game.chat.push({ id: game.chatRevision, player: id, seat: player.seat, name: player.name, text, sentAt: now });
+    if (game.chat.length > 60) game.chat.shift();
+    return;
+  }
   rule(player && !player.out, 'This player cannot take game actions.');
   if (action.type === 'start') {
     rule(game.phase === 'lobby' && game.host === id && game.players.length >= 4, 'The host needs at least four players to start.');
@@ -305,6 +373,53 @@ export function act(game, id, action, now = Date.now()) {
       rule(game.phase === 'break', 'There is no Chai Break to claim.');
       handleBreak(game, player, action.type === 'gamble', now);
       break;
+    case 'bail':
+      rule(game.phase === 'jail' && player.cash >= BAIL, 'You need enough cash to pay bail.');
+      player.cash -= BAIL;
+      player.jailed = false;
+      game.phase = 'roll';
+      game.deadline = now + TURN_MS;
+      log(game, player.name + ' paid ' + rupees(BAIL) + ' bail.');
+      break;
+    case 'serve':
+      rule(game.phase === 'jail', 'You are not serving a turn in jail.');
+      sitOut(game, player, now);
+      break;
+    case 'casino': {
+      rule(game.phase === 'casino', 'You can only bet once per casino visit.');
+      const { amount, pick } = action;
+      rule(CASINO_STAKES.includes(amount) && amount <= player.cash && ['odd', 'even'].includes(pick), 'Choose odd or even and a stake within your balance.');
+      const roll = die();
+      game.casinoRoll = roll;
+      const won = (roll % 2 === 0 ? 'even' : 'odd') === pick;
+      player.cash += won ? amount : -amount;
+      game.outcome = player.name + ' rolled a ' + roll + ' at the casino and ' + (won ? 'won ' : 'lost ') + rupees(amount) + '.';
+      log(game, game.outcome);
+      closeCasino(game, now);
+      break;
+    }
+    case 'skip-casino':
+      rule(game.phase === 'casino', 'There is no casino visit to skip.');
+      closeCasino(game, now);
+      break;
+    case 'borrow':
+      rule(!player.loan && !game.trade, 'Repay your outstanding loan or resolve your trade first.');
+      if (game.phase === 'debt') resolveDebt(game, player, true, now);
+      else {
+        rule(['roll', 'end'].includes(game.phase) && player.cash < LOAN_AMOUNT, 'Emergency loans are available on your turn when cash is low.');
+        borrow(game, player);
+      }
+      break;
+    case 'repay':
+      rule(['roll', 'end'].includes(game.phase) && !game.trade && player.loan > 0 && player.cash >= player.loan, 'You cannot repay this loan right now.');
+      player.cash -= player.loan;
+      log(game, player.name + ' repaid ' + rupees(player.loan) + ' to the bank.');
+      player.loan = 0;
+      break;
+    case 'bankrupt':
+      rule(game.phase === 'debt', 'There is no unpaid bill.');
+      resolveDebt(game, player, false, now);
+      break;
     case 'end':
       rule(game.phase === 'end', 'Finish your current action first.');
       nextTurn(game, now);
@@ -343,6 +458,7 @@ export function snapshot(game, id) {
   return {
     ...game,
     you: id,
+    loanDue: loanDue(game),
     players: game.players.map((player) => ({ ...player, wealth: wealth(game, player) })),
     deeds: Object.fromEntries(Object.entries(game.deeds).map(([tile, deed]) => [tile, { ...deed, rent: rent(game, tile) }])),
     landingPrice: game.phase === 'buy' ? price(game, game.players[game.turn].pos) : null,

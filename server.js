@@ -104,8 +104,8 @@ function getGame(code) {
   return JSON.parse(record.state);
 }
 
-function save(game) {
-  game.version += 1;
+function save(game, turnChanged = true) {
+  if (turnChanged) game.version += 1;
   saveRoom.run(JSON.stringify(game), Date.now(), game.code);
 }
 
@@ -163,7 +163,7 @@ async function api(req, res, path) {
     if (action) {
       try {
         act(game, id, action);
-        save(game);
+        save(game, action.type !== 'chat');
       } catch (error) {
         if (!error.status) throw error;
         return { error: error.message, status: error.status };
