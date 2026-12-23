@@ -1,6 +1,6 @@
 # Chai's Monopoly
 
-**Chai's Monopoly** is an original Indian company-trading game for 4–8 friends. Players join from their own browsers using a room code. Matches run for 8, 12, or 16 rounds.
+**Chai's Monopoly** is an original Indian company-trading game for 2–8 players. Players join from their own browsers using a room code. Matches run for 8, 12, or 16 rounds.
 
 Buy Indian companies, upgrade your holdings, trade with other players, and bid in live auctions. Every even round brings a headline that changes the rules. On a Chai Break space, pocket a guaranteed payout or roll for a bigger reward. Pay bail or sit out a turn in Central Jail, bet in-game rupees at Goa Casino, and borrow from the bank when cash runs low. Room chat works in the lobby and during play.
 

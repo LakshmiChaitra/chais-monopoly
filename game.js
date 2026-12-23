@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { BAIL, board, CASINO_STAKES, headlines, JAIL_TILE, LOAN_AMOUNT, LOAN_FEE } from './public/board.js';
+import { BAIL, board, CASINO_STAKES, headlines, JAIL_TILE, LOAN_AMOUNT, LOAN_FEE, MAX_PLAYERS, MIN_PLAYERS } from './public/board.js';
 
 export const TURN_MS = 90_000;
 export const AUCTION_MS = 18_000;
@@ -14,7 +14,7 @@ export function rule(condition, message) {
 
 export function addPlayer(game, name, id) {
   rule(game.phase === 'lobby', 'This match has already started.');
-  rule(game.players.length < 8, 'This room is full.');
+  rule(game.players.length < MAX_PLAYERS, 'This room is full.');
   rule(!game.players.some((player) => player.name.toLowerCase() === name.toLowerCase()), 'That name is already taken.');
   game.players.push({ id, name, seat: game.players.length, cash: START_CASH, pos: 0, out: false });
 }
@@ -319,7 +319,7 @@ export function act(game, id, action, now = Date.now()) {
   }
   rule(player && !player.out, 'This player cannot take game actions.');
   if (action.type === 'start') {
-    rule(game.phase === 'lobby' && game.host === id && game.players.length >= 4, 'The host needs at least four players to start.');
+    rule(game.phase === 'lobby' && game.host === id && game.players.length >= MIN_PLAYERS, 'The host needs at least ' + MIN_PLAYERS + ' players to start.');
     game.phase = 'roll';
     game.deadline = now + TURN_MS;
     log(game, 'The match has started. First up: ' + game.players[0].name + '.');

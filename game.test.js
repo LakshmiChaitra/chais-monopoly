@@ -11,7 +11,20 @@ function match(count = 4) {
   return game;
 }
 
-test('only the host can start with four to eight players', () => {
+test('the host can start a match as soon as a second player joins', () => {
+  const game = createGame('ABC234', 'Host', 'host', 8);
+  assert.throws(() => act(game, 'host', { type: 'start' }, now), /at least 2/);
+  addPlayer(game, 'Guest', 'p1');
+  assert.throws(() => act(game, 'p1', { type: 'start' }, now));
+  act(game, 'host', { type: 'start' }, now);
+  assert.equal(game.phase, 'roll');
+  game.phase = 'end';
+  act(game, 'host', { type: 'end' }, now);
+  assert.equal(game.turn, 1);
+  assert.equal(game.phase, 'roll');
+});
+
+test('an eight-player room can start and rejects a ninth player', () => {
   const game = createGame('ABC234', 'Host', 'host', 8);
   assert.throws(() => act(game, 'host', { type: 'start' }, now));
   for (let index = 1; index < 8; index += 1) addPlayer(game, 'Player ' + index, 'p' + index);
