@@ -1,12 +1,14 @@
 {
   "name": "Chai's Monopoly",
   "image": "mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm",
-  "forwardPorts": [4310],
+  "forwardPorts": [
+    4310
+  ],
   "portsAttributes": {
     "4310": {
       "label": "High Street Rush",
       "onAutoForward": "silent"
     }
   },
-  "postStartCommand": "mkdir -p data && (nohup npm start > data/codespace.log 2>&1 </dev/null &)"
+  "postStartCommand": "node .devcontainer/start-game.mjs"
 }
